@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Aquareo</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.25rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0b1622;
+      color: #e6f1f8;
+      display: flex;
+      justify-content: center;
+    }
+    main {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    h1 { margin: 0; font-size: 1.5rem; color: #56ccf2; }
+    .ver { font-size: 0.82rem; color: #8aa5bd; }
+    section {
+      background: #122436;
+      border: 1px solid #1f3b57;
+      border-radius: 12px;
+      padding: 1.15rem 1.25rem;
+    }
+    h2 { margin: 0 0 0.85rem; font-size: 1rem; color: #8fd9f4; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.75rem;
+    }
+    .card {
+      background: #0e1d2c;
+      border: 1px solid #244463;
+      border-radius: 8px;
+      padding: 0.75rem;
+    }
+    .label { font-size: 0.78rem; color: #8aa5bd; margin-bottom: 0.25rem; }
+    .value { font-size: 1.05rem; font-weight: 600; }
+    .ok { color: #4ade80; }
+    .warn { color: #fbbf24; }
+    .muted { color: #8aa5bd; font-size: 0.88rem; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Aquareo</h1>
+      <span id="version" class="ver">v--</span>
+    </header>
+
+    <section>
+      <h2>System</h2>
+      <div class="grid">
+        <div class="card">
+          <div class="label">Device ID</div>
+          <div id="device-id" class="value">--</div>
+        </div>
+        <div class="card">
+          <div class="label">IP Address</div>
+          <div id="ip" class="value">--</div>
+        </div>
+        <div class="card">
+          <div class="label">MQTT / HA</div>
+          <div id="mqtt" class="value">--</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Sensors</h2>
+      <div id="sensors" class="grid">
+        <p class="muted">Waiting for sensor readings...</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Doser &amp; Devices</h2>
+      <p class="muted">Controls and schedules will appear here as modules are added.</p>
+    </section>
+  </main>
+
+  <script>
+    async function refresh() {
+      try {
+        const res = await fetch('/api/status', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+
+        document.getElementById('version').textContent = 'v' + data.version;
+        document.getElementById('device-id').textContent = data.device_id;
+        document.getElementById('ip').textContent = data.ip || 'Offline';
+
+        const mqttEl = document.getElementById('mqtt');
+        if (!data.mqtt_configured) {
+          mqttEl.textContent = 'Disabled';
+          mqttEl.className = 'value muted';
+        } else if (data.mqtt_connected) {
+          mqttEl.textContent = 'Connected';
+          mqttEl.className = 'value ok';
+        } else {
+          mqttEl.textContent = 'Connecting...';
+          mqttEl.className = 'value warn';
+        }
+
+        const sensorsEl = document.getElementById('sensors');
+        if (!data.sensors || data.sensors.length === 0) {
+          sensorsEl.innerHTML = '<p class="muted">No sensors detected yet.</p>';
+        } else {
+          sensorsEl.innerHTML = data.sensors.map(s => {
+            const value = s.value == null ? '--' : `${s.value.toFixed(2)} ${s.unit || ''}`;
+            const note = !s.stale ? ''
+              : s.age_secs == null ? '<div class="label warn">No reading yet</div>'
+              : `<div class="label warn">Stale (${s.age_secs}s ago)</div>`;
+            return `<div class="card"><div class="label">${s.id}</div>` +
+              `<div class="value${s.stale ? ' warn' : ''}">${value}</div>${note}</div>`;
+          }).join('');
+        }
+      } catch (_) {}
+    }
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>

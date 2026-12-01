@@ -1,0 +1,37 @@
+[workspace]
+members = [".", "core"]
+resolver = "2"
+
+[package]
+name = "aquareo"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "aquareo"
+harness = false
+
+[profile.release]
+opt-level = "s"
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[features]
+default = ["std"]
+std = ["esp-idf-svc/std", "esp-idf-svc/binstart"]
+
+[dependencies]
+anyhow = "1"
+aquareo-core = { path = "core" }
+esp-idf-svc = { version = "0.51", default-features = false }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+embuild = "0.33"
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/onewire_bus", version = "=1.0.2" }
