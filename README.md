@@ -30,8 +30,10 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Hardware
 
+Minimum setup to get started (temperature monitoring):
+
 - An **ESP32-S3-N16R8** dev board (16 MB flash, 8 MB Octal PSRAM)
-- One or more DS18B20 probes (waterproof versions for in-tank use)
+- One or more waterproof DS18B20 probes
 - One 4.7 kOhm resistor
 
 | DS18B20 pin | ESP32-S3 pin |
@@ -41,6 +43,8 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 | DQ / data (yellow) | GPIO 4, with the 4.7 kOhm resistor between GPIO 4 and 3.3V |
 
 All probes share the same three wires. Each probe is identified by its unique 64-bit ROM address, so its ID stays the same across reboots.
+
+For the full Bill of Materials across all modules (power/step-down converter, audio jacks, pH/ADS1115 wiring, relays, ATO, split-box Balling doser with GX16 aviation link, and ESP32-S3 pin reference), see [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## Getting started
 
