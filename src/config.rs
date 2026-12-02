@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+#[cfg(feature = "ph")]
+use aquareo_core::ads1115;
 use aquareo_core::ds18b20::Resolution;
 use aquareo_core::temperature::ScanPolicy;
 
@@ -26,3 +28,25 @@ pub const TEMPERATURE_SCAN: ScanPolicy = ScanPolicy {
     retry: Duration::from_secs(10),
     periodic: Duration::from_secs(300),
 };
+
+/// Shared I2C master bus settings (100 kHz standard mode for noise immunity
+/// on aquarium cabinet cable runs).
+#[cfg(feature = "ph")]
+pub const I2C_FREQUENCY_HZ: u32 = 100_000;
+#[cfg(feature = "ph")]
+pub const I2C_TIMEOUT: Duration = Duration::from_millis(100);
+
+#[cfg(feature = "ph")]
+pub const PH_SENSOR_ID: &str = "ph";
+#[cfg(feature = "ph")]
+pub const PH_ADS1115_ADDRESS: ads1115::Address = ads1115::Address::Gnd;
+#[cfg(feature = "ph")]
+pub const PH_ADS1115_CHANNEL: ads1115::Channel = ads1115::Channel::A0;
+/// +/-4.096 V range covers the DFRobot Gravity V2 0..3.0 V output cleanly
+/// (0.125 mV/LSB) without clipping acidic buffers (> 2.048 V).
+#[cfg(feature = "ph")]
+pub const PH_ADS1115_GAIN: ads1115::Gain = ads1115::Gain::Fs4_096V;
+#[cfg(feature = "ph")]
+pub const PH_ADS1115_DATA_RATE: ads1115::DataRate = ads1115::DataRate::Sps128;
+#[cfg(feature = "ph")]
+pub const PH_SAMPLE_COUNT: usize = 9;

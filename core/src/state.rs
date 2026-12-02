@@ -21,6 +21,7 @@ pub struct SensorStatus {
 #[derive(Debug)]
 struct Entry {
     id: String,
+    device_class: Option<&'static str>,
     unit: Option<&'static str>,
     last: Option<(f32, Instant)>,
 }
@@ -49,6 +50,7 @@ impl SensorTable {
         if self.entry(sensor_id).is_none() {
             self.entries.push(Entry {
                 id: sensor_id.to_owned(),
+                device_class: metadata.device_class,
                 unit: metadata.unit,
                 last: None,
             });
@@ -71,6 +73,25 @@ impl SensorTable {
     pub fn fresh_value(&self, sensor_id: &str, now: Instant) -> Option<f32> {
         let (value, at) = self.entry(sensor_id)?.last?;
         self.is_fresh(at, now).then_some(value)
+    }
+
+    /// Returns the mean of all fresh readings with the given `device_class`
+    /// (for example `"temperature"` to feed pH temperature compensation).
+    pub fn fresh_mean_for_class(&self, device_class: &str, now: Instant) -> Option<f32> {
+        let mut sum = 0.0_f32;
+        let mut count = 0_u32;
+        for entry in &self.entries {
+            if entry.device_class != Some(device_class) {
+                continue;
+            }
+            if let Some((value, at)) = entry.last {
+                if self.is_fresh(at, now) {
+                    sum += value;
+                    count += 1;
+                }
+            }
+        }
+        (count > 0).then(|| sum / count as f32)
     }
 
     pub fn statuses(&self, now: Instant) -> Vec<SensorStatus> {
@@ -199,6 +220,43 @@ mod tests {
         assert_eq!(
             table.statuses(t0 + Duration::from_secs(15))[0].value,
             Some(25.0)
+        );
+    }
+
+    #[test]
+    fn fresh_mean_for_class_averages_only_fresh_matching_sensors() {
+        let t0 = Instant::now();
+        let mut table = SensorTable::new(Duration::from_secs(15));
+        let ph_meta = SensorMetadata {
+            name: "ph",
+            device_class: Some("ph"),
+            unit: None,
+        };
+
+        table.record(&reading("t1", 24.0), t0);
+        table.record(&reading("t2", 26.0), t0 + Duration::from_secs(10));
+        table.record(
+            &Reading {
+                sensor_id: "ph".into(),
+                value: 7.2,
+                metadata: ph_meta,
+            },
+            t0 + Duration::from_secs(10),
+        );
+
+        assert_eq!(
+            table.fresh_mean_for_class("temperature", t0 + Duration::from_secs(10)),
+            Some(25.0)
+        );
+        // At t0+15, t1 is stale while t2 is still fresh.
+        assert_eq!(
+            table.fresh_mean_for_class("temperature", t0 + Duration::from_secs(15)),
+            Some(26.0)
+        );
+        // At t0+25, both temperature probes are stale.
+        assert_eq!(
+            table.fresh_mean_for_class("temperature", t0 + Duration::from_secs(25)),
+            None
         );
     }
 }

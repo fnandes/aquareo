@@ -270,6 +270,21 @@ mod tests {
     }
 
     #[test]
+    fn ph_sensor_discovery_sets_ph_device_class_without_unit() {
+        let ha = discovery();
+        let msg = ha.sensor_discovery("ph", crate::ph::PH_METADATA).unwrap();
+        let json: Value = serde_json::from_slice(&msg.payload).unwrap();
+
+        assert_eq!(
+            msg.topic,
+            "homeassistant/sensor/aquareo_c8f09e742dd0/ph/config"
+        );
+        assert_eq!(json["device_class"], "ph");
+        assert!(json.get("unit_of_measurement").is_none());
+        assert_eq!(json["state_class"], "measurement");
+    }
+
+    #[test]
     fn custom_discovery_prefix_applies_to_birth_and_config_topics() {
         let ha = HaDiscovery::new(
             "aabbccddeeff",

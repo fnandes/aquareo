@@ -3,6 +3,7 @@
 
 import argparse
 import csv
+import math
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,7 @@ def main() -> None:
     raw = yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}
     wifi = raw.get("wifi") or {}
     mqtt = raw.get("mqtt") or {}
+    ph = raw.get("ph") or {}
 
     ssid = str(wifi.get("ssid") or "")
     password = str(wifi.get("password") or "")
@@ -54,6 +56,39 @@ def main() -> None:
                 ("mqtt_user", "data", "string", mqtt_user),
                 ("mqtt_pass", "data", "string", mqtt_pass),
                 ("mqtt_prefix", "data", "string", mqtt_prefix),
+            ]
+        )
+
+    if ph:
+        required_keys = ("point1_ph", "point1_mv", "point2_ph", "point2_mv")
+        missing = [k for k in required_keys if ph.get(k) is None]
+        if missing:
+            sys.exit(f"Error: incomplete ph calibration in config.yaml (missing: {', '.join(missing)})")
+        try:
+            p1_ph = float(ph["point1_ph"])
+            p1_mv = float(ph["point1_mv"])
+            p2_ph = float(ph["point2_ph"])
+            p2_mv = float(ph["point2_mv"])
+        except (TypeError, ValueError) as exc:
+            sys.exit(f"Error: invalid numeric value in ph calibration: {exc}")
+
+        if not all(math.isfinite(v) for v in (p1_ph, p1_mv, p2_ph, p2_mv)):
+            sys.exit("Error: ph calibration values must be finite numbers")
+        if not (0.0 <= p1_ph <= 14.0 and 0.0 <= p2_ph <= 14.0):
+            sys.exit("Error: ph calibration points must be in 0..=14")
+        if not (0.0 <= p1_mv <= 5000.0 and 0.0 <= p2_mv <= 5000.0):
+            sys.exit("Error: ph calibration voltages must be in 0..=5000 mV")
+        if abs(p1_ph - p2_ph) < 1.0:
+            sys.exit("Error: ph calibration points must differ by at least 1.0 pH")
+        if abs(p1_mv - p2_mv) < 50.0:
+            sys.exit("Error: ph calibration voltages must differ by at least 50 mV")
+
+        rows.extend(
+            [
+                ("ph_p1_mph", "data", "u32", str(round(p1_ph * 1000))),
+                ("ph_p1_uv", "data", "u32", str(round(p1_mv * 1000))),
+                ("ph_p2_mph", "data", "u32", str(round(p2_ph * 1000))),
+                ("ph_p2_uv", "data", "u32", str(round(p2_mv * 1000))),
             ]
         )
 

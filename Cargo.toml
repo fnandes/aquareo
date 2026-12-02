@@ -19,8 +19,9 @@ debug = true
 opt-level = "z"
 
 [features]
-default = ["std"]
+default = ["std", "ph"]
 std = ["esp-idf-svc/std", "esp-idf-svc/binstart"]
+ph = []
 
 [dependencies]
 anyhow = "1"

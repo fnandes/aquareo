@@ -1,5 +1,9 @@
+#[cfg(feature = "ph")]
+pub mod i2c;
 pub mod mqtt;
 pub mod onewire;
+#[cfg(feature = "ph")]
+pub mod ph;
 pub mod storage;
 pub mod web;
 pub mod wifi;

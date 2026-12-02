@@ -15,11 +15,22 @@ use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{debug, error, info, warn};
 
+#[cfg(feature = "ph")]
+use crate::infra::i2c::EspI2c;
 use crate::infra::mqtt::MqttService;
 use crate::infra::onewire::EspOneWire;
+#[cfg(feature = "ph")]
+use crate::infra::ph::PhRunner;
 use crate::infra::storage::NvsStorage;
 use crate::infra::web::WebServer;
 use crate::infra::wifi::WifiManager;
+
+/// Hardware peripherals owned by the control loop.
+struct Hardware {
+    onewire: EspOneWire<'static>,
+    #[cfg(feature = "ph")]
+    ph: Option<PhRunner>,
+}
 
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
@@ -34,13 +45,37 @@ fn main() -> anyhow::Result<()> {
     let onewire = EspOneWire::new(peripherals.pins.gpio4, peripherals.rmt.channel0)
         .context("initializing 1-Wire bus on GPIO4")?;
 
+    #[cfg(feature = "ph")]
+    let ph = EspI2c::new(
+        peripherals.i2c0,
+        peripherals.pins.gpio8,
+        peripherals.pins.gpio9,
+        config::I2C_FREQUENCY_HZ,
+        config::I2C_TIMEOUT,
+    )
+    .context("initializing I2C0 on GPIO8 (SDA) / GPIO9 (SCL)")
+    .and_then(|i2c| PhRunner::start(i2c, nvs.clone()))
+    .map_or_else(
+        |err| {
+            error!("pH sensor initialization failed: {err:#}; continuing without pH");
+            None
+        },
+        Some,
+    );
+
+    let hardware = Hardware {
+        onewire,
+        #[cfg(feature = "ph")]
+        ph,
+    };
+
     // Networking is best-effort: the control loop runs no matter what happens here.
     let network = start_network(peripherals.modem, sysloop, nvs).unwrap_or_else(|err| {
         error!("Network startup failed: {err:#}; running offline");
         None
     });
 
-    run_control_loop(onewire, network.as_ref())
+    run_control_loop(hardware, network.as_ref())
 }
 
 /// Network-side consumers of control-loop output. Must be kept alive, since
@@ -105,7 +140,12 @@ fn start_network(
 /// Fixed-rate control loop: owns all sensors (and, later, actuators), keeps the
 /// [`SensorTable`] current and pushes snapshots to the network side. It only
 /// talks to the network through non-blocking calls.
-fn run_control_loop(onewire: EspOneWire<'static>, network: Option<&Network>) -> ! {
+fn run_control_loop(hardware: Hardware, network: Option<&Network>) -> ! {
+    let Hardware {
+        onewire,
+        #[cfg(feature = "ph")]
+        mut ph,
+    } = hardware;
     let mqtt = network.and_then(|n| n.mqtt.as_deref());
     let mut probes = TemperatureProbes::new(
         onewire,
@@ -113,6 +153,10 @@ fn run_control_loop(onewire: EspOneWire<'static>, network: Option<&Network>) -> 
         config::TEMPERATURE_SCAN,
     );
     let mut sensors = SensorTable::new(config::SENSOR_STALE_AFTER);
+    #[cfg(feature = "ph")]
+    if let Some(ph) = ph.as_ref() {
+        ph.register(&mut sensors, mqtt);
+    }
     let mut logged_missing = false;
     let mut scan_failing = false;
     let mut conversion_failing = false;
@@ -210,6 +254,11 @@ fn run_control_loop(onewire: EspOneWire<'static>, network: Option<&Network>) -> 
                     }
                 }
             }
+        }
+
+        #[cfg(feature = "ph")]
+        if let Some(ph) = ph.as_mut() {
+            ph.poll(&mut sensors, mqtt);
         }
 
         if let Some(network) = network {

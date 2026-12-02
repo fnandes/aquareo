@@ -3,6 +3,8 @@ use aquareo_core::config::{
     MqttConfig, WifiCredentials, DEFAULT_HA_DISCOVERY_PREFIX, DEFAULT_MQTT_PORT, MAX_MQTT_STR_LEN,
     MAX_PASS_LEN, MAX_SSID_LEN,
 };
+#[cfg(feature = "ph")]
+use aquareo_core::ph::{CalibrationPoint, PhCalibration};
 use esp_idf_svc::nvs::{EspDefaultNvs, EspDefaultNvsPartition, EspNvs};
 
 use crate::config::NVS_NAMESPACE;
@@ -14,6 +16,14 @@ const KEY_MQTT_PORT: &str = "mqtt_port";
 const KEY_MQTT_USER: &str = "mqtt_user";
 const KEY_MQTT_PASS: &str = "mqtt_pass";
 const KEY_MQTT_PREFIX: &str = "mqtt_prefix";
+#[cfg(feature = "ph")]
+const KEY_PH_P1_MPH: &str = "ph_p1_mph";
+#[cfg(feature = "ph")]
+const KEY_PH_P1_UV: &str = "ph_p1_uv";
+#[cfg(feature = "ph")]
+const KEY_PH_P2_MPH: &str = "ph_p2_mph";
+#[cfg(feature = "ph")]
+const KEY_PH_P2_UV: &str = "ph_p2_uv";
 
 /// ESP-IDF Non-Volatile Storage (NVS) adapter for reading provisioned config.
 pub struct NvsStorage {
@@ -96,5 +106,46 @@ impl NvsStorage {
         let cfg = MqttConfig::new(host, port, username, password, discovery_prefix)
             .context("validating MQTT config")?;
         Ok(Some(cfg))
+    }
+
+    /// Loads optional two-point pH calibration provisioned into NVS, returning
+    /// `Ok(None)` when none was provisioned so callers can fall back to defaults.
+    #[cfg(feature = "ph")]
+    pub fn load_ph_calibration(&self) -> anyhow::Result<Option<PhCalibration>> {
+        let p1_mph = self
+            .nvs
+            .get_u32(KEY_PH_P1_MPH)
+            .context("reading ph_p1_mph from NVS")?;
+        let p1_uv = self
+            .nvs
+            .get_u32(KEY_PH_P1_UV)
+            .context("reading ph_p1_uv from NVS")?;
+        let p2_mph = self
+            .nvs
+            .get_u32(KEY_PH_P2_MPH)
+            .context("reading ph_p2_mph from NVS")?;
+        let p2_uv = self
+            .nvs
+            .get_u32(KEY_PH_P2_UV)
+            .context("reading ph_p2_uv from NVS")?;
+
+        match (p1_mph, p1_uv, p2_mph, p2_uv) {
+            (None, None, None, None) => Ok(None),
+            (Some(p1_mph), Some(p1_uv), Some(p2_mph), Some(p2_uv)) => {
+                let cal = PhCalibration::new(
+                    CalibrationPoint {
+                        ph: p1_mph as f32 / 1000.0,
+                        voltage_mv: p1_uv as f32 / 1000.0,
+                    },
+                    CalibrationPoint {
+                        ph: p2_mph as f32 / 1000.0,
+                        voltage_mv: p2_uv as f32 / 1000.0,
+                    },
+                )
+                .context("validating pH calibration from NVS")?;
+                Ok(Some(cal))
+            }
+            _ => anyhow::bail!("incomplete pH calibration in NVS (expected all 4 keys)"),
+        }
     }
 }

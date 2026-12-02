@@ -8,3 +8,12 @@ mqtt:
   username: ""
   password: ""
   discovery_prefix: "homeassistant"
+
+# Optional two-point pH calibration (defaults to DFRobot Gravity V2 factory
+# values: pH 7.0 @ 1500.0 mV and pH 4.0 @ 2032.44 mV). Any two buffer points
+# work (e.g. 7.0 & 10.0 for saltwater).
+# ph:
+#   point1_ph: 7.0
+#   point1_mv: 1500.0
+#   point2_ph: 4.0
+#   point2_mv: 2032.44
