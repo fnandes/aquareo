@@ -19,6 +19,9 @@ pub const MQTT_TASK_STACK_SIZE: usize = 6144;
 pub const HTTP_TASK_STACK_SIZE: usize = 8192;
 
 pub const CONTROL_LOOP_INTERVAL: Duration = Duration::from_secs(3);
+/// Task Watchdog timeout for the control loop. Must comfortably exceed
+/// `CONTROL_LOOP_INTERVAL` plus worst-case sensor conversion/bus timeouts.
+pub const CONTROL_LOOP_WDT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Readings older than this are treated as missing by controllers, the web UI
 /// and Home Assistant (`expire_after`).
 pub const SENSOR_STALE_AFTER: Duration = Duration::from_secs(15);

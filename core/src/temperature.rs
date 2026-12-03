@@ -91,19 +91,35 @@ impl<B: OneWireBus> TemperatureProbes<B> {
         Ok(self.resolution.conversion_time())
     }
 
+    /// Reads every known probe, marking failing ones for a faster rescan, and
+    /// invokes `on_result` with the borrowed sensor ID and temperature in C.
+    /// Performs no heap allocations.
+    pub fn read_each(
+        &mut self,
+        mut on_result: impl FnMut(&str, Result<f32, Ds18b20Error<B::Error>>),
+    ) {
+        for probe in &mut self.probes {
+            let result = probe.sensor.read_celsius(&mut self.bus);
+            probe.healthy = result.is_ok();
+            on_result(probe.sensor.id(), result);
+        }
+    }
+
     /// Reads every known probe, marking failing ones for a faster rescan.
     pub fn read_all(&mut self) -> Vec<Result<Reading, ReadFailure<B::Error>>> {
-        self.probes
-            .iter_mut()
-            .map(|probe| {
-                let result = probe.sensor.read(&mut self.bus);
-                probe.healthy = result.is_ok();
-                result.map_err(|error| ReadFailure {
-                    sensor_id: probe.sensor.id().to_owned(),
-                    error,
-                })
-            })
-            .collect()
+        let mut results = Vec::with_capacity(self.probes.len());
+        self.read_each(|sensor_id, result| match result {
+            Ok(value) => results.push(Ok(Reading {
+                sensor_id: sensor_id.to_owned(),
+                value,
+                metadata: Ds18b20::metadata(),
+            })),
+            Err(error) => results.push(Err(ReadFailure {
+                sensor_id: sensor_id.to_owned(),
+                error,
+            })),
+        });
+        results
     }
 
     fn scan_due(&self, now: Instant) -> bool {

@@ -129,7 +129,7 @@ pub struct Ds18b20 {
 
 impl Ds18b20 {
     pub fn new<E>(address: u64) -> Result<Self, Ds18b20Error<E>> {
-        let actual = (address & 0xFF) as u8;
+        let actual = address.to_le_bytes()[0];
         if actual != FAMILY_CODE {
             return Err(Ds18b20Error::InvalidFamilyCode {
                 expected: FAMILY_CODE,
@@ -148,7 +148,7 @@ impl Ds18b20 {
     pub fn discover<B: OneWireBus>(bus: &mut B) -> Result<Vec<Self>, Ds18b20Error<B::Error>> {
         let mut sensors = Vec::new();
         for address in bus.search().map_err(Ds18b20Error::Bus)? {
-            if (address & 0xFF) as u8 == FAMILY_CODE {
+            if address.to_le_bytes()[0] == FAMILY_CODE {
                 sensors.push(Self::new(address)?);
             }
         }

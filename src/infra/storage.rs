@@ -134,12 +134,12 @@ impl NvsStorage {
             (Some(p1_mph), Some(p1_uv), Some(p2_mph), Some(p2_uv)) => {
                 let cal = PhCalibration::new(
                     CalibrationPoint {
-                        ph: p1_mph as f32 / 1000.0,
-                        voltage_mv: p1_uv as f32 / 1000.0,
+                        ph: millis_to_f32(p1_mph).context("decoding ph_p1_mph")?,
+                        voltage_mv: millis_to_f32(p1_uv).context("decoding ph_p1_uv")?,
                     },
                     CalibrationPoint {
-                        ph: p2_mph as f32 / 1000.0,
-                        voltage_mv: p2_uv as f32 / 1000.0,
+                        ph: millis_to_f32(p2_mph).context("decoding ph_p2_mph")?,
+                        voltage_mv: millis_to_f32(p2_uv).context("decoding ph_p2_uv")?,
                     },
                 )
                 .context("validating pH calibration from NVS")?;
@@ -148,4 +148,13 @@ impl NvsStorage {
             _ => anyhow::bail!("incomplete pH calibration in NVS (expected all 4 keys)"),
         }
     }
+}
+
+/// Converts a milli-unit unsigned integer (e.g. millipH or microvolts -> mV)
+/// into `f32` without lossy `as` casts.
+#[cfg(feature = "ph")]
+fn millis_to_f32(millis: u32) -> anyhow::Result<f32> {
+    let whole = u16::try_from(millis / 1000).context("NVS calibration value out of range")?;
+    let frac = u16::try_from(millis % 1000).expect("remainder < 1000 always fits in u16");
+    Ok(f32::from(whole) + f32::from(frac) / 1000.0)
 }

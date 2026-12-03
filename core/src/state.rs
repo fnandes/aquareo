@@ -60,12 +60,24 @@ impl SensorTable {
     /// Records a reading if its value is finite. Non-finite values are ignored
     /// so a bad sample can never reset staleness or overwrite the last good value.
     pub fn record(&mut self, reading: &Reading, now: Instant) {
-        self.register(&reading.sensor_id, reading.metadata);
-        if !reading.value.is_finite() {
+        self.record_value(&reading.sensor_id, reading.value, reading.metadata, now);
+    }
+
+    /// Records a value by borrowed sensor ID, performing no heap allocation
+    /// once the sensor has already been registered.
+    pub fn record_value(
+        &mut self,
+        sensor_id: &str,
+        value: f32,
+        metadata: SensorMetadata,
+        now: Instant,
+    ) {
+        self.register(sensor_id, metadata);
+        if !value.is_finite() {
             return;
         }
-        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == reading.sensor_id) {
-            entry.last = Some((reading.value, now));
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == sensor_id) {
+            entry.last = Some((value, now));
         }
     }
 
@@ -79,7 +91,7 @@ impl SensorTable {
     /// (for example `"temperature"` to feed pH temperature compensation).
     pub fn fresh_mean_for_class(&self, device_class: &str, now: Instant) -> Option<f32> {
         let mut sum = 0.0_f32;
-        let mut count = 0_u32;
+        let mut count = 0_u16;
         for entry in &self.entries {
             if entry.device_class != Some(device_class) {
                 continue;
@@ -87,26 +99,75 @@ impl SensorTable {
             if let Some((value, at)) = entry.last {
                 if self.is_fresh(at, now) {
                     sum += value;
-                    count += 1;
+                    count = count.saturating_add(1);
                 }
             }
         }
-        (count > 0).then(|| sum / count as f32)
+        (count > 0).then(|| sum / f32::from(count))
+    }
+
+    /// Clears `out`, fills it with all fresh readings for `device_class`, and
+    /// returns the total number of registered sensors of that class.
+    ///
+    /// Designed for feeding [`crate::safety::ThermalSafetyGate::evaluate`]
+    /// without per-cycle heap allocations.
+    pub fn fill_fresh_values_for_class(
+        &self,
+        device_class: &str,
+        now: Instant,
+        out: &mut Vec<f32>,
+    ) -> usize {
+        out.clear();
+        let mut registered = 0usize;
+        for entry in &self.entries {
+            if entry.device_class != Some(device_class) {
+                continue;
+            }
+            registered += 1;
+            if let Some((value, at)) = entry.last {
+                if self.is_fresh(at, now) {
+                    out.push(value);
+                }
+            }
+        }
+        registered
+    }
+
+    /// Updates `out` in place with current statuses, avoiding per-cycle `Vec`
+    /// and `String` allocations once sensors are registered.
+    pub fn fill_statuses(&self, now: Instant, out: &mut Vec<SensorStatus>) {
+        out.truncate(self.entries.len());
+        for (idx, entry) in self.entries.iter().enumerate() {
+            let value = entry.last.map(|(v, _)| v);
+            let age_secs = entry
+                .last
+                .map(|(_, at)| now.saturating_duration_since(at).as_secs());
+            let stale = !entry.last.is_some_and(|(_, at)| self.is_fresh(at, now));
+
+            if let Some(slot) = out.get_mut(idx) {
+                if slot.id != entry.id {
+                    slot.id.clone_from(&entry.id);
+                }
+                slot.value = value;
+                slot.unit = entry.unit;
+                slot.age_secs = age_secs;
+                slot.stale = stale;
+            } else {
+                out.push(SensorStatus {
+                    id: entry.id.clone(),
+                    value,
+                    unit: entry.unit,
+                    age_secs,
+                    stale,
+                });
+            }
+        }
     }
 
     pub fn statuses(&self, now: Instant) -> Vec<SensorStatus> {
-        self.entries
-            .iter()
-            .map(|e| SensorStatus {
-                id: e.id.clone(),
-                value: e.last.map(|(value, _)| value),
-                unit: e.unit,
-                age_secs: e
-                    .last
-                    .map(|(_, at)| now.saturating_duration_since(at).as_secs()),
-                stale: !e.last.is_some_and(|(_, at)| self.is_fresh(at, now)),
-            })
-            .collect()
+        let mut out = Vec::with_capacity(self.entries.len());
+        self.fill_statuses(now, &mut out);
+        out
     }
 
     fn entry(&self, sensor_id: &str) -> Option<&Entry> {
@@ -258,5 +319,50 @@ mod tests {
             table.fresh_mean_for_class("temperature", t0 + Duration::from_secs(25)),
             None
         );
+    }
+
+    #[test]
+    fn fill_fresh_values_tracks_registered_count_and_reuses_buffer() {
+        let t0 = Instant::now();
+        let mut table = SensorTable::new(Duration::from_secs(15));
+        table.register("t1", META);
+        table.register("t2", META);
+        table.record_value("t1", 25.0, META, t0);
+        table.record_value("t2", 25.5, META, t0 + Duration::from_secs(10));
+
+        let mut buf = Vec::with_capacity(4);
+        let registered = table.fill_fresh_values_for_class(
+            "temperature",
+            t0 + Duration::from_secs(10),
+            &mut buf,
+        );
+        assert_eq!(registered, 2);
+        assert_eq!(buf, vec![25.0, 25.5]);
+
+        // At t0+15, t1 is stale while both remain registered.
+        let registered = table.fill_fresh_values_for_class(
+            "temperature",
+            t0 + Duration::from_secs(15),
+            &mut buf,
+        );
+        assert_eq!(registered, 2);
+        assert_eq!(buf, vec![25.5]);
+    }
+
+    #[test]
+    fn fill_statuses_updates_existing_buffer_in_place() {
+        let t0 = Instant::now();
+        let mut table = SensorTable::new(Duration::from_secs(15));
+        table.record_value("t1", 25.0, META, t0);
+
+        let mut statuses = Vec::new();
+        table.fill_statuses(t0, &mut statuses);
+        assert_eq!(statuses.len(), 1);
+        let id_ptr = statuses[0].id.as_ptr();
+
+        table.record_value("t1", 26.0, META, t0 + Duration::from_secs(5));
+        table.fill_statuses(t0 + Duration::from_secs(5), &mut statuses);
+        assert_eq!(statuses[0].value, Some(26.0));
+        assert_eq!(statuses[0].id.as_ptr(), id_ptr); // no String reallocation
     }
 }

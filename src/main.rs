@@ -7,11 +7,13 @@ use std::time::Instant;
 
 use anyhow::Context;
 use aquareo_core::ds18b20::Ds18b20;
+use aquareo_core::sensor::Reading;
 use aquareo_core::state::{AppState, SensorTable};
 use aquareo_core::temperature::TemperatureProbes;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::task::watchdog::{TWDTConfig, TWDTDriver, WatchdogSubscription};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{debug, error, info, warn};
 
@@ -75,7 +77,18 @@ fn main() -> anyhow::Result<()> {
         None
     });
 
-    run_control_loop(hardware, network.as_ref())
+    let twdt_cfg = TWDTConfig {
+        duration: config::CONTROL_LOOP_WDT_TIMEOUT,
+        panic_on_trigger: true,
+        ..Default::default()
+    };
+    let mut twdt = TWDTDriver::new(peripherals.twdt, &twdt_cfg)
+        .context("initializing ESP-IDF Task Watchdog Timer")?;
+    let wdt = twdt
+        .watch_current_task()
+        .context("subscribing control loop to Task Watchdog Timer")?;
+
+    run_control_loop(hardware, network.as_ref(), wdt)
 }
 
 /// Network-side consumers of control-loop output. Must be kept alive, since
@@ -139,8 +152,13 @@ fn start_network(
 
 /// Fixed-rate control loop: owns all sensors (and, later, actuators), keeps the
 /// [`SensorTable`] current and pushes snapshots to the network side. It only
-/// talks to the network through non-blocking calls.
-fn run_control_loop(hardware: Hardware, network: Option<&Network>) -> ! {
+/// talks to the network through non-blocking calls and feeds the Task Watchdog
+/// only after a complete cycle.
+fn run_control_loop(
+    hardware: Hardware,
+    network: Option<&Network>,
+    mut wdt: WatchdogSubscription<'_>,
+) -> ! {
     let Hardware {
         onewire,
         #[cfg(feature = "ph")]
@@ -207,43 +225,37 @@ fn run_control_loop(hardware: Hardware, network: Option<&Network>) -> ! {
                     }
                     thread::sleep(wait);
                     let now = Instant::now();
-                    for result in probes.read_all() {
-                        match result {
-                            Ok(reading) => {
-                                if let Some(pos) = failing_probes
-                                    .iter()
-                                    .position(|id| id == &reading.sensor_id)
-                                {
-                                    failing_probes.swap_remove(pos);
-                                    info!("[{}] read recovered", reading.sensor_id);
-                                }
-                                debug!(
-                                    "[{}] {:.2} {}",
-                                    reading.sensor_id,
-                                    reading.value,
-                                    reading.metadata.unit.unwrap_or_default()
-                                );
-                                sensors.record(&reading, now);
-                                if let Some(service) = mqtt {
-                                    service.publish_reading(reading);
-                                }
+                    let temp_meta = Ds18b20::metadata();
+                    probes.read_each(|sensor_id, result| match result {
+                        Ok(value) => {
+                            if let Some(pos) = failing_probes.iter().position(|id| id == sensor_id)
+                            {
+                                failing_probes.swap_remove(pos);
+                                info!("[{sensor_id}] read recovered");
                             }
-                            Err(failure) => {
-                                if !failing_probes.iter().any(|id| id == &failure.sensor_id) {
-                                    error!(
-                                        "[{}] read failed: {}",
-                                        failure.sensor_id, failure.error
-                                    );
-                                    failing_probes.push(failure.sensor_id);
-                                } else {
-                                    debug!(
-                                        "[{}] read still failing: {}",
-                                        failure.sensor_id, failure.error
-                                    );
-                                }
+                            debug!(
+                                "[{sensor_id}] {:.2} {}",
+                                value,
+                                temp_meta.unit.unwrap_or_default()
+                            );
+                            sensors.record_value(sensor_id, value, temp_meta, now);
+                            if let Some(service) = mqtt.filter(|s| s.is_connected()) {
+                                service.publish_reading(Reading {
+                                    sensor_id: sensor_id.to_owned(),
+                                    value,
+                                    metadata: temp_meta,
+                                });
                             }
                         }
-                    }
+                        Err(err) => {
+                            if !failing_probes.iter().any(|id| id == sensor_id) {
+                                error!("[{sensor_id}] read failed: {err}");
+                                failing_probes.push(sensor_id.to_owned());
+                            } else {
+                                debug!("[{sensor_id}] read still failing: {err}");
+                            }
+                        }
+                    });
                 }
                 Err(err) => {
                     if !conversion_failing {
@@ -262,8 +274,12 @@ fn run_control_loop(hardware: Hardware, network: Option<&Network>) -> ! {
         }
 
         if let Some(network) = network {
-            let statuses = sensors.statuses(Instant::now());
-            network.state.lock().unwrap().sensors = statuses;
+            let mut state = network.state.lock().unwrap();
+            sensors.fill_statuses(Instant::now(), &mut state.sensors);
+        }
+
+        if let Err(err) = wdt.feed() {
+            error!("Failed to feed Task Watchdog Timer: {err}");
         }
 
         thread::sleep(config::CONTROL_LOOP_INTERVAL.saturating_sub(cycle_start.elapsed()));

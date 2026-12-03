@@ -4,7 +4,8 @@ use std::time::Instant;
 use anyhow::Context;
 use aquareo_core::ads1115::{Ads1115, Ads1115Error, Channel};
 use aquareo_core::i2c::I2cBus;
-use aquareo_core::ph::{AnalogPhSensor, PhCalibration, PhSensor, VoltageReader};
+use aquareo_core::ph::{AnalogPhSensor, PhCalibration, PhSensor, VoltageReader, PH_METADATA};
+use aquareo_core::sensor::Reading;
 use aquareo_core::state::SensorTable;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{debug, error, info};
@@ -15,6 +16,7 @@ use crate::infra::mqtt::MqttService;
 use crate::infra::storage::NvsStorage;
 
 /// Single-channel [`VoltageReader`] driving an [`Ads1115`] over any [`I2cBus`].
+#[derive(Debug)]
 pub struct Ads1115Channel<B> {
     bus: B,
     adc: Ads1115,
@@ -40,12 +42,18 @@ where
     }
 }
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum PollState {
+    Init,
+    Healthy,
+    Failing,
+}
+
 /// Control-loop owner for the analog pH probe (DFRobot Gravity V2 + ADS1115),
 /// handling NVS calibration loading, state-change error logging, and publishing.
 pub struct PhRunner {
     sensor: AnalogPhSensor<Ads1115Channel<EspI2c<'static>>>,
-    failing: bool,
-    seen_good_reading: bool,
+    state: PollState,
 }
 
 impl PhRunner {
@@ -86,8 +94,7 @@ impl PhRunner {
 
         Ok(Self {
             sensor,
-            failing: false,
-            seen_good_reading: false,
+            state: PollState::Init,
         })
     }
 
@@ -102,40 +109,49 @@ impl PhRunner {
         let now = Instant::now();
         let temp_c = sensors.fresh_mean_for_class("temperature", now);
 
-        match self.sensor.read_detailed(temp_c) {
-            Ok(detailed) => {
-                if self.failing {
-                    info!(
-                        "[{}] read recovered ({:.2} pH, {:.2} mV)",
-                        detailed.reading.sensor_id, detailed.reading.value, detailed.voltage_mv
-                    );
-                    self.failing = false;
-                } else if !self.seen_good_reading {
-                    info!(
-                        "[{}] {:.2} pH ({:.2} mV)",
-                        detailed.reading.sensor_id, detailed.reading.value, detailed.voltage_mv
-                    );
-                } else {
-                    debug!(
-                        "[{}] {:.2} pH ({:.2} mV)",
-                        detailed.reading.sensor_id, detailed.reading.value, detailed.voltage_mv
-                    );
+        match self.sensor.read_sample(temp_c) {
+            Ok(sample) => {
+                let sensor_id = self.sensor.id();
+                match self.state {
+                    PollState::Failing => {
+                        info!(
+                            "[{sensor_id}] read recovered ({:.2} pH, {:.2} mV)",
+                            sample.ph, sample.voltage_mv
+                        );
+                    }
+                    PollState::Init => {
+                        info!(
+                            "[{sensor_id}] {:.2} pH ({:.2} mV)",
+                            sample.ph, sample.voltage_mv
+                        );
+                    }
+                    PollState::Healthy => {
+                        debug!(
+                            "[{sensor_id}] {:.2} pH ({:.2} mV)",
+                            sample.ph, sample.voltage_mv
+                        );
+                    }
                 }
-                self.seen_good_reading = true;
+                self.state = PollState::Healthy;
 
-                sensors.record(&detailed.reading, Instant::now());
-                if let Some(service) = mqtt {
-                    service.publish_reading(detailed.reading);
+                sensors.record_value(sensor_id, sample.ph, PH_METADATA, Instant::now());
+                if let Some(service) = mqtt.filter(|s| s.is_connected()) {
+                    service.publish_reading(Reading {
+                        sensor_id: sensor_id.to_owned(),
+                        value: sample.ph,
+                        metadata: PH_METADATA,
+                    });
                 }
             }
-            Err(err) => {
-                if !self.failing {
+            Err(err) => match self.state {
+                PollState::Init | PollState::Healthy => {
                     error!("[{}] read failed: {err}", self.sensor.id());
-                    self.failing = true;
-                } else {
+                    self.state = PollState::Failing;
+                }
+                PollState::Failing => {
                     debug!("[{}] read still failing: {err}", self.sensor.id());
                 }
-            }
+            },
         }
     }
 }

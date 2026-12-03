@@ -209,6 +209,13 @@ fn validate_point(point: CalibrationPoint) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Allocation-free pH sample returned by [`AnalogPhSensor::read_sample`].
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct PhSample {
+    pub ph: f32,
+    pub voltage_mv: f32,
+}
+
 /// Output of [`AnalogPhSensor::read_detailed`], exposing the filtered board
 /// voltage alongside the normalized [`Reading`] for calibration and diagnostics.
 #[derive(Clone, Debug, PartialEq)]
@@ -262,11 +269,11 @@ impl<V> AnalogPhSensor<V> {
 
 impl<V: VoltageReader> AnalogPhSensor<V> {
     /// Collects `sample_count` ADC readings, takes the median voltage, and
-    /// converts it to a validated pH reading.
-    pub fn read_detailed(
+    /// converts it to a validated pH value without heap allocations.
+    pub fn read_sample(
         &mut self,
         temperature_c: Option<f32>,
-    ) -> Result<AnalogPhReading, PhError<V::Error>> {
+    ) -> Result<PhSample, PhError<V::Error>> {
         self.samples.clear();
         for _ in 0..self.sample_count {
             let mv = self.adc.read_voltage_mv().map_err(PhError::Source)?;
@@ -279,13 +286,24 @@ impl<V: VoltageReader> AnalogPhSensor<V> {
         let voltage_mv = median(&mut self.samples);
         let ph = self.calibration.convert_mv(voltage_mv, temperature_c)?;
 
+        Ok(PhSample { ph, voltage_mv })
+    }
+
+    /// Collects `sample_count` ADC readings, takes the median voltage, and
+    /// converts it to a validated pH [`Reading`].
+    pub fn read_detailed(
+        &mut self,
+        temperature_c: Option<f32>,
+    ) -> Result<AnalogPhReading, PhError<V::Error>> {
+        let sample = self.read_sample(temperature_c)?;
+
         Ok(AnalogPhReading {
             reading: Reading {
                 sensor_id: self.id.clone(),
-                value: ph,
+                value: sample.ph,
                 metadata: PH_METADATA,
             },
-            voltage_mv,
+            voltage_mv: sample.voltage_mv,
         })
     }
 }

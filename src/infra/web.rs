@@ -40,15 +40,18 @@ impl WebServer {
 
         server
             .fn_handler("/", Method::Get, |req| -> anyhow::Result<()> {
-                let mut resp = req.into_response(
-                    200,
-                    Some("OK"),
-                    &[
-                        ("Content-Type", "text/html; charset=utf-8"),
-                        ("Cache-Control", "no-store"),
-                    ],
-                )?;
-                resp.write_all(UI_HTML.as_bytes())?;
+                let mut resp = req
+                    .into_response(
+                        200,
+                        Some("OK"),
+                        &[
+                            ("Content-Type", "text/html; charset=utf-8"),
+                            ("Cache-Control", "no-store"),
+                        ],
+                    )
+                    .context("starting '/' response")?;
+                resp.write_all(UI_HTML.as_bytes())
+                    .context("writing '/' body")?;
                 Ok(())
             })
             .context("registering '/' HTTP handler")?;
@@ -56,7 +59,9 @@ impl WebServer {
         server
             .fn_handler("/favicon.ico", Method::Get, |req| -> anyhow::Result<()> {
                 // Dropping the empty response commits the 204 status.
-                let _ = req.into_status_response(204)?;
+                let _ = req
+                    .into_status_response(204)
+                    .context("sending 204 for '/favicon.ico'")?;
                 Ok(())
             })
             .context("registering '/favicon.ico' HTTP handler")?;
@@ -80,18 +85,22 @@ impl WebServer {
                             mqtt_configured,
                             mqtt_connected,
                             sensors: &guard.sensors,
-                        })?
+                        })
+                        .context("serializing '/api/status' JSON")?
                     };
 
-                    let mut resp = req.into_response(
-                        200,
-                        Some("OK"),
-                        &[
-                            ("Content-Type", "application/json"),
-                            ("Cache-Control", "no-store"),
-                        ],
-                    )?;
-                    resp.write_all(&payload)?;
+                    let mut resp = req
+                        .into_response(
+                            200,
+                            Some("OK"),
+                            &[
+                                ("Content-Type", "application/json"),
+                                ("Cache-Control", "no-store"),
+                            ],
+                        )
+                        .context("starting '/api/status' response")?;
+                    resp.write_all(&payload)
+                        .context("writing '/api/status' body")?;
                     Ok(())
                 },
             )
