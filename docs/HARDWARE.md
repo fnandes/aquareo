@@ -62,21 +62,51 @@ Split-box design: **Main Box** (dry) links to an **IP65 Doser Box** (next to the
 **Doser Box (sump side):**
 - **IP65 enclosure** + matching **GX16** panel-mount jack
 - **3x 12V DC peristaltic pumps** (Mg, Ca, KH; ~0.2 - 0.5 A each)
-- **3x logic-level N-channel MOSFETs** (e.g. IRLZ44N / LR7843) + **3x 10 kOhm** gate pull-downs + **3x 1N4007 / SS34** flyback diodes across pump terminals
+- **3x logic-level N-channel MOSFETs** (e.g. IRLZ44N / LR7843, TO-220 pinout `G - D - S`)
+- **3x 220 Ohm** gate series resistors + **3x 10 kOhm** gate pull-downs + **3x 1N4007 / SS34** flyback diodes
+- **1x 220 uF / 25V+** (or 100 - 470 uF, >=25V) electrolytic decoupling capacitor across `+12V` and `GND`
 - Silicone / PharMed tubing + **3x check valves** + tube holder
 
-### GX16-5 Pinout (Main Box -> Doser Box)
+### GX16 Pinout (Main Box -> Doser Box)
+
+Matches [`docs/schematic.svg`](schematic.svg) (using a GX16-6 leaves Pin 6 spare):
 
 | GX16 Pin | Signal | Connects to | Notes |
 | --- | --- | --- | --- |
-| 1 | `+12V` | Common pump `+` | Fused 1A - 2A in main box |
-| 2 | `GND` | Common `GND` | Shared power + logic ground |
-| 3 | `PUMP_1` (Mg) | Safe GPIO -> MOSFET 1 gate | 10 kOhm pull-down to `GND` in doser box |
-| 4 | `PUMP_2` (Ca) | Safe GPIO -> MOSFET 2 gate | 10 kOhm pull-down to `GND` in doser box |
-| 5 | `PUMP_3` (KH) | Safe GPIO -> MOSFET 3 gate | 10 kOhm pull-down to `GND` in doser box |
+| 1 | `GND` | Common `GND` | Star-ground directly to 12V PSU `-` (keep motor return current off the pH/ADS1115 breadboard ground) |
+| 2 | `+12V` | Common pump `+` | Fused 1A - 2A in main box |
+| 3 | `PUMP_1` (Mg) | `GPIO 13` -> 220 Ohm -> MOSFET 1 gate | 10 kOhm pull-down to `GND` in doser box |
+| 4 | `PUMP_2` (Ca) | `GPIO 14` -> 220 Ohm -> MOSFET 2 gate | 10 kOhm pull-down to `GND` in doser box |
+| 5 | `PUMP_3` (KH) | `GPIO 21` -> 220 Ohm -> MOSFET 3 gate | 10 kOhm pull-down to `GND` in doser box |
+| 6 | *(Spare)* | Unconnected | Optional on GX16-6 |
+
+### How the MOSFET Driver Works (Why Each Part Is Needed)
+
+Each channel uses **low-side switching**: all three pumps share a permanent **`+12V`** rail on their `+` lead, and each N-channel MOSFET switches its pump's **`-` (ground)** path (`Drain -> Source -> GND`) when the ESP32 drives its Gate to `3.3V`.
+
+```text
+                     +12V rail
+                       |          |
+                       |        --+--  1N4007 / SS34 flyback diode
+                   [ Pump ]     --^--  (cathode/stripe to +12V)
+                       |          |
+                       +----------+
+                       |
+                    Drain (D)
+GPIO --[220 Ohm]--+-- Gate (G)   IRLZ44N / LR7843
+                  |  Source (S)
+              [10 kOhm]  |
+                  |      |
+                  +------+------ GND rail
+```
+
+- **10 kOhm pull-down (`Gate -> GND`, inside the doser box):** Hardware fail-safe. A MOSFET gate is electrically isolated and can float HIGH from stray charge when ESP32 pins float during boot/reset or if the aviation cable is unplugged. The pull-down forces every pump **OFF** unless actively driven to `3.3V`.
+- **220 Ohm series resistor (`GPIO -> Gate`):** Protects the ESP32 pin. A MOSFET gate behaves like a small uncharged capacitor that briefly looks like a short during switching; `220 Ohm` caps inrush current to ~`15 mA`, damps ringing on the cable, and protects the GPIO if a wire shorts to `GND`. (Together with the `10 kOhm` pull-down, the gate still receives ~`3.23V` when ON.)
+- **1N4007 / SS34 flyback diode (across each pump, silver cathode stripe to `+12V`):** Absorbs the high-voltage inductive kickback spike generated when a spinning DC motor switches off. Without it, spikes can destroy the MOSFET or reboot the ESP32.
+- **220 uF / 25V+ capacitor (across `+12V` and `GND` in the doser box):** Local power reservoir that supplies the brief startup current surge (2 - 4x running current) when a pump kicks on, preventing voltage dips and motor brush noise from propagating back to the main box. Use a capacitor rated **>=25V** (never 10V or 16V on a 12V rail) and verify its `-` stripe goes to `GND`.
 
 > [!IMPORTANT]
-> **Fail-safe behavior:** The 10 kOhm gate pull-downs inside the doser box force all pumps **OFF** immediately if the cable is unplugged or the ESP32 resets. Run only **one pump at a time** in firmware (keeps current low and avoids Mg/Ca/KH precipitation).
+> **Fail-safe & operation:** Always keep the `10 kOhm` pull-downs on the **doser box** side of the aviation connector so unplugging the cable turns all pumps OFF. Run only **one pump at a time** in firmware (keeps current low and avoids Mg/Ca/KH precipitation).
 
 ---
 
@@ -96,11 +126,12 @@ Split-box design: **Main Box** (dry) links to an **IP65 Doser Box** (next to the
 | --- | --- | --- |
 | `4` | **Used** | 1-Wire bus (DS18B20, RMT ch0) |
 | `8`, `9` | **Used** | I2C0 `SDA` / `SCL` (ADS1115, future DS3231 / OLED / expanders) |
+| `13, 14, 21` | **Planned** | Doser MOSFET gates (`PUMP_1` Mg, `PUMP_2` Ca, `PUMP_3` KH in [`schematic.svg`](schematic.svg)) |
 | `0, 3, 45, 46` | **Strapping** | Never use for pumps, relays, or actuators (sampled on reset) |
 | `19, 20` | **Reserved** | Native USB D- / D+ |
 | `26 - 37` | **Reserved** | SPI flash (`26 - 32`) & Octal PSRAM (`33 - 37`) |
 | `43, 44` | **Reserved** | UART0 TX / RX (console & flashing) |
-| `1, 2, 5-7, 10-18, 21, 38-42, 47` | **Free** | Safe general-purpose I/O (`48` is onboard RGB LED on DevKitC-1) |
+| `1, 2, 5-7, 10-12, 15-18, 38-42, 47` | **Free** | Safe general-purpose I/O (`48` is onboard RGB LED on DevKitC-1) |
 
 ---
 
