@@ -5,3 +5,25 @@ sdkconfig.old
 config.yaml
 *.log
 .vscode/
+
+# KiCad local state, backups, caches, and intermediate build outputs
+*-backups/
+.history/
+.kicad-mcp/
+*.kicad_prl
+*.kicad_sch-bak
+*.kicad_pcb-bak
+*.bak
+*.lck
+~*.lck
+fp-info-cache
+*.gbr
+*.gbrjob
+*.drl
+*.net
+hardware/*/output/gerber/
+hardware/*/output/pos/
+hardware/*/output/schematic-renders/_svg/
+hardware/*/output/bom.csv
+hardware/*/output/*_report.json
+hardware/*/output/dfm_*.json
