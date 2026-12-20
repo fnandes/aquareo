@@ -10515,7 +10515,7 @@
 	)
 	(symbol
 		(lib_id "power:+5V")
-		(at 462.28 205.74 0)
+		(at 462.28 208.28 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -10546,7 +10546,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 462.28 205.74 0)
+			(at 462.28 208.28 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -10557,7 +10557,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 462.28 205.74 0)
+			(at 462.28 208.28 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -10568,7 +10568,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 462.28 205.74 0)
+			(at 462.28 208.28 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -12511,7 +12511,7 @@
 	)
 	(symbol
 		(lib_id "power:+5V")
-		(at 462.28 256.54 0)
+		(at 462.28 259.08 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -12542,7 +12542,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 462.28 256.54 0)
+			(at 462.28 259.08 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -12553,7 +12553,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 462.28 256.54 0)
+			(at 462.28 259.08 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -12564,7 +12564,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 462.28 256.54 0)
+			(at 462.28 259.08 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -16138,7 +16138,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 462.28 259.08 0)
+		(at 462.28 256.54 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -16169,7 +16169,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 462.28 259.08 0)
+			(at 462.28 256.54 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -16180,7 +16180,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 462.28 259.08 0)
+			(at 462.28 256.54 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -16191,7 +16191,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 462.28 259.08 0)
+			(at 462.28 256.54 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -24584,7 +24584,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 462.28 208.28 0)
+		(at 462.28 205.74 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -24615,7 +24615,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 462.28 208.28 0)
+			(at 462.28 205.74 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -24626,7 +24626,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 462.28 208.28 0)
+			(at 462.28 205.74 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -24637,7 +24637,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 462.28 208.28 0)
+			(at 462.28 205.74 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects

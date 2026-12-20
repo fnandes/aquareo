@@ -18,7 +18,7 @@ Open-source 2-layer carrier PCB (`155 mm x 108 mm`) for the **Aquareo** reef aqu
   - **ADS1115 16-bit I2C ADC Socket (`J5`):** Standard `1x10` female socket (`0x48`, `ADDR` tied to `GND`), `GPIO 8/9` I2C0 with `4.7 kOhm` pull-ups (`R8/R9`).
   - **Mini DS3231 RTC (`J6`):** `1x5` `2.54 mm` footprint matching the 5-pin mini DS3231 (`+ D C NC -` = `3V3, SDA, SCL, NC, GND`). Solder a **1x5 male header** to plug the mini DS3231 straight onto the PCB (no jumper wires), or a **1x5 female socket** if you prefer jumper wires.
   - **Spare I2C Expansion (`J9`):** `1x4` header (`3V3, GND, SDA, SCL`) for OLED display or I/O expanders.
-  - **pH (`J7`) & Future DFRobot EC K=10 (`J8`):** `1x3` male headers (`Pin 1: +5V`, `Pin 2: GND`, `Pin 3: DATA`) routed through `1 kOhm + 10 nF` RC filters into ADS1115 `A0` (pH) and `A1` (EC).
+  - **pH (`J7`) & Future DFRobot EC K=10 (`J8`):** `1x3` male headers (`Pin 1: GND`, `Pin 2: +5V`, `Pin 3: DATA` — matches DFRobot Gravity 3-pin cable: black `GND`, red `5V`, blue signal) routed through `1 kOhm + 10 nF` RC filters into ADS1115 `A0` (pH) and `A1` (EC).
 - **Doser Link (`J12`, 6-Pin Header):**
   - `1: GND`, `2: +12V` (`2A PTC F3`), `3: PUMP_1 (GPIO 13)`, `4: PUMP_2 (GPIO 14)`, `5: PUMP_3 (GPIO 21)`, `6: PUMP_4_SPARE (GPIO 15)` — each signal protected by an onboard `220 Ohm` series resistor (`R12-R15`). Keep the `10 kOhm` MOSFET gate pull-downs inside the sump doser box as documented in [`docs/HARDWARE.md`](../../docs/HARDWARE.md).
 - **Spare Power Outputs:**
